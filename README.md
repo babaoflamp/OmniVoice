@@ -1,4 +1,4 @@
-# OmniVoice 🌍
+# OmniVoice 🌍 옴니보이스
 
 <p align="center">
   <img width="200" height="200" alt="OmniVoice" src="https://zhu-han.github.io/omnivoice/pics/omnivoice.jpg" />
@@ -16,301 +16,129 @@
   <a href="https://colab.research.google.com/github/k2-fsa/OmniVoice/blob/master/docs/OmniVoice.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a>
 </p>
 
-OmniVoice is a state-of-the-art massively multilingual zero-shot text-to-speech (TTS) model supporting over 600 languages. Built on a novel diffusion language model-style architecture, it generates high-quality speech with superior inference speed, supporting voice cloning and voice design.
-
-**Contents**: [Key Features](#key-features) | [Installation](#installation) | [Quick Start](#quick-start) | [Python API](#python-api) | [Command-Line Tools](#command-line-tools) | [Training & Evaluation](#training--evaluation) | [Discussion](#discussion--communication) | [Citation](#citation)
-
-## Key Features
-
-- **600+ Languages Supported**: The broadest language coverage among zero-shot TTS models ([full list](docs/languages.md)).
-- **Voice Cloning**: State-of-the-art voice cloning quality.
-- **Voice Design**: Control voices via assigned speaker attributes (gender, age, pitch, dialect/accent, whisper, etc.).
-- **Fine-grained Control**: Non-verbal symbols (e.g., `[laughter]`) and pronunciation correction via pinyin or phonemes.
-- **Fast Inference**: RTF as low as 0.025 (40x faster than real-time).
-- **Diffusion Language Model-style Architecture**: A clean, streamlined, and scalable design that delivers both quality and speed.
+**OmniVoice**는 600개 이상의 언어를 지원하는 혁신적인 다국어 제로샷 텍스트 음성 변환(TTS) 모델입니다. 새로운 확산 언어 모델(Diffusion Language Model) 아키텍처를 기반으로 고품질의 음성을 실시간보다 수십 배 빠르게 생성하며, 강력한 **보이스 클로닝**과 **목소리 디자인** 기능을 제공합니다.
 
 ---
 
-## Installation
+### 📚 목차 (Contents)
+- [✨ 주요 특징 (Key Features)](#-주요-특징-key-features)
+- [⚙️ 설치 방법 (Installation)](#️-설치-방법-installation)
+- [🚀 빠른 시작 (Quick Start)](#-빠른-시작-quick-start)
+- [🐍 파이썬 API 사용법 (Python API)](#-파이썬-api-사용법-python-api)
+- [🖥️ 명령행 도구 (CLI Tools)](#️-명령행-도구-cli-tools)
+- [🧪 훈련 및 평가 (Training & Evaluation)](#-훈련-및-평가-training--evaluation)
 
-Choose **one** of the following methods: **pip** or **uv**.
+---
 
-### pip
+## ✨ 주요 특징 (Key Features)
 
-> We recommend using a fresh virtual environment (e.g., `conda`, `venv`, etc.) to avoid conflicts.
+- **600개 이상의 언어 지원**: 현존하는 제로샷 TTS 모델 중 가장 방대한 언어 커버리지를 자랑합니다. ([전체 리스트 보기](docs/languages.md))
+- **강력한 보이스 클로닝 (Voice Cloning)**: 단 3~10초의 목소리 샘플만으로도 대상의 음색과 감정을 똑같이 복제합니다.
+- **자유로운 목소리 디자인 (Voice Design)**: 성별, 나이, 피치, 억양(한국어/영어/일본어 등), 속삭임 등 다양한 속성을 조합해 세상에 없던 목소리를 만들 수 있습니다.
+- **정밀한 제어**: `[laughter]`(웃음), `[sigh]`(한숨) 같은 비언어적 표현 삽입 및 발음 교정 기능을 지원합니다.
+- **압도적인 속도**: 실시간 대비 최대 40배 빠른 추론 속도(RTF 0.025)를 제공합니다.
 
-**Step 1**: Install PyTorch
+---
 
-<details>
-<summary>NVIDIA GPU</summary>
+## ⚙️ 설치 방법 (Installation)
 
-```bash
-# Install pytorch with your CUDA version, e.g.
-pip install torch==2.8.0+cu128 torchaudio==2.8.0+cu128 --extra-index-url https://download.pytorch.org/whl/cu128
-```
-> See [PyTorch official site](https://pytorch.org/get-started/locally/) for other versions installation.
+가장 권장되는 방식인 **uv** 또는 일반적인 **pip**를 통해 설치할 수 있습니다.
 
-</details>
-
-<details>
-<summary>Apple Silicon</summary>
-
-```bash
-pip install torch==2.8.0 torchaudio==2.8.0
-```
-
-</details>
-
-**Step 2**: Install OmniVoice (choose one)
+### 1. uv 사용 (권장)
+가장 빠르고 의존성 충돌 없는 설치 방식입니다.
 
 ```bash
-# From PyPI (stable release)
-pip install omnivoice
-
-# From the latest source on GitHub (no need to clone)
-pip install git+https://github.com/k2-fsa/OmniVoice.git
-
-# For development (clone first, editable install)
-git clone https://github.com/k2-fsa/OmniVoice.git
-cd OmniVoice
-pip install -e .
-```
-
-### uv
-
-Clone the repository and sync dependencies:
-
-```bash
-git clone https://github.com/k2-fsa/OmniVoice.git
+git clone https://github.com/babaoflamp/OmniVoice.git
 cd OmniVoice
 uv sync
 ```
 
-> **Tip**: Can use mirror with `uv sync --default-index "https://mirrors.aliyun.com/pypi/simple"`
+> **💡 TITAN Xp (Pascal GPU) 사용자 팁**:
+> 구형 GPU를 사용 중이라면 `pyproject.toml`에서 CUDA 11.8 기반의 PyTorch(2.5.1)를 사용하도록 설정되어 있는지 확인하세요. 이 리포지토리는 이미 최적화되어 있습니다!
+
+### 2. pip 사용
+```bash
+# 최신 소스코드에서 직접 설치
+pip install git+https://github.com/babaoflamp/OmniVoice.git
+```
 
 ---
 
-## Quick Start
+## 🚀 빠른 시작 (Quick Start)
 
-Try OmniVoice without coding:
+코딩 없이 바로 웹 브라우저에서 옴니보이스를 체험해 보세요!
 
-- Launch the local web UI: `omnivoice-demo --ip 0.0.0.0 --port 8001`
+### 한국어 지원 웹 데모 실행
+본 리포지토리는 **한국어 인터페이스**가 적용된 웹 데모를 포함하고 있습니다.
 
-- Or try it directly on [HuggingFace Space](https://huggingface.co/spaces/k2-fsa/OmniVoice)
-
-- Or run it in Google Colab: [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/k2-fsa/OmniVoice/blob/master/docs/OmniVoice.ipynb)
-
-> If you have trouble connecting to HuggingFace when downloading the pre-trained models, set `export HF_ENDPOINT="https://hf-mirror.com"` before running.
-
-For full usage, see the [Python API](#python-api) and [Command-Line Tools](#command-line-tools) sections below.
+```bash
+PYTHONPATH=. uv run python omnivoice/cli/demo.py --model k2-fsa/OmniVoice --device cuda --share
+```
+- 실행 후 생성되는 `https://xxxx.gradio.live` 주소로 접속하세요.
+- **보이스 클론** 탭에서 녹음 파일을 업로드해 보세요!
 
 ---
 
-## Python API
+## 🐍 파이썬 API 사용법 (Python API)
 
-OmniVoice supports three generation modes. All features in this section are also available via [command-line tools](#command-line-tools).
-
-### Voice Cloning
-
-Clone a voice from a short reference audio. Provide `ref_audio` and `ref_text`:
+### 🎙️ 보이스 클로닝 (Voice Cloning)
+내 목소리나 연예인의 목소리를 복제해 보세요.
 
 ```python
 from omnivoice import OmniVoice
-import soundfile as sf
 import torch
 
-model = OmniVoice.from_pretrained(
-    "k2-fsa/OmniVoice",
-    device_map="cuda:0",
-    dtype=torch.float16
-)
-# Apple Silicon users: use device_map="mps" instead
+# 모델 로드 (GPU 가속 활성화)
+model = OmniVoice.from_pretrained("k2-fsa/OmniVoice", device_map="cuda:0", dtype=torch.float16)
 
+# 음성 생성
 audio = model.generate(
-    text="Hello, this is a test of zero-shot voice cloning.",
-    ref_audio="ref.wav",
-    ref_text="Transcription of the reference audio.",
-) # audio is a list of `np.ndarray` with shape (T,) at 24 kHz.
+    text="안녕하세요! 제 목소리를 똑같이 따라해 볼까요?",
+    ref_audio="eunbi_sample.wav", # 참조할 목소리 파일
+    ref_text="반갑습니다. 권은비입니다." # (선택) 참조 오디오의 실제 내용
+)
 
-# If you don't want to input `ref_text` manually, you can directly omit the `ref_text`.
-# The model will use Whisper ASR to auto-transcribe it.
-
-sf.write("out.wav", audio[0], 24000)
+import soundfile as sf
+sf.write("cloned.wav", audio[0], 24000)
 ```
 
-> **Tips**
->
-> - Use a 3–10 seconds reference audio clip. Longer audio slows down inference and may degrade cloning quality.
-> - For standard pronunciation, use a reference audio in the **same language** as the target speech. In cross-lingual voice cloning (i.e., the reference audio and target speech are in different languages), the generated speech will carry an accent from the reference audio's language.
-> - For better results with Arabic numerals, normalize them to words first (e.g., "123" → "one hundred twenty-three") with text normalization tools (e.g., [WeTextProcessing](https://github.com/wenet-e2e/WeTextProcessing)).
->
-> For more tips, see [docs/tips.md](docs/tips.md).
-
-### Voice Design
-
-Describe the desired voice with speaker attributes — no reference audio needed.
-Supported attributes: **gender** (male/female), **age** (child to elderly),
-**pitch** (very low to very high), **style** (whisper), **English accent**
-(American, British, etc.), and **Chinese dialect** (四川话, 陕西话, etc.).
-Attributes are comma-separated and freely combinable across categories.
+### 🎨 목소리 디자인 (Voice Design)
+키워드만으로 원하는 목소리를 커스텀하세요.
 
 ```python
+# 20대 청년의 활기찬 목소리 디자인
 audio = model.generate(
-    text="Hello, this is a test of zero-shot voice design.",
-    instruct="female, low pitch, british accent",
+    text="오늘 날씨가 정말 화창하네요! 산책 가기 딱 좋은 날이에요.",
+    instruct="female, young adult, high pitch, korean accent"
 )
 ```
 
-> **Note**: Voice design was trained on Chinese and English data only. It can generalize to other languages, but results can be unstable for some low-resource languages.
-
-See [docs/voice-design.md](docs/voice-design.md) for the full attribute
-reference, Chinese equivalents, and usage tips.
-
-### Auto Voice
-
-Let the model choose a voice automatically:
-
-```python
-audio = model.generate(text="This is a sentence without any voice prompt.")
-```
-
-### Generation Parameters
-
-All above three modes share the same `model.generate()` API. You can further control the generation behavior via keyword arguments:
-
-```python
-audio = model.generate(
-    text="...",
-    num_step=32,  # diffusion steps (or 16 for faster inference)
-    speed=1.0,     # speed factor (>1.0 faster, <1.0 slower)
-    duration=10.0, # fixed output duration in seconds (overrides speed)
-    # ... more options
-)
-```
-See more detailed control in [docs/generation-parameters.md](docs/generation-parameters.md).
-
-### Non-Verbal & Pronunciation Control
-
-OmniVoice supports inline **non-verbal symbols** and **pronunciation correction** within the input text.
-
-**Non-verbal symbols**: Insert tags like `[laughter]` directly in the text to add expressive non-verbal sounds.
-
-```python
-audio = model.generate(text="[laughter] You really got me. I didn't see that coming at all.")
-```
-
-Supported tags: `[laughter]`, `[sigh]`, `[confirmation-en]`, `[question-en]`, `[question-ah]`, `[question-oh]`, `[question-ei]`, `[question-yi]`, `[surprise-ah]`, `[surprise-oh]`, `[surprise-wa]`, `[surprise-yo]`, `[dissatisfaction-hnn]`.
-
-**Pronunciation control (Chinese)**: Use pinyin with tone numbers to correct specific character pronunciations.
-
-```python
-audio = model.generate(text="这批货物打ZHE2出售后他严重SHE2本了，再也经不起ZHE1腾了。")
-```
-
-**Pronunciation control (English)**: Use [CMU pronunciation dictionary](https://svn.code.sf.net/p/cmusphinx/code/trunk/cmudict/cmudict.0.7a)  (uppercase, in brackets) to override default English pronunciations.
-
-```python
-audio = model.generate(text="He plays the [B EY1 S] guitar while catching a [B AE1 S] fish.")
-```
-
 ---
 
-## Command-Line Tools
+## 🖥️ 명령행 도구 (CLI Tools)
 
-Three CLI entry points are provided. The CLI tools support all features available in the Python API (voice cloning, voice design, auto voice, generation parameters, etc.) — all controlled via command-line arguments.
+| 명령어 | 설명 |
+|---|---|
+| `omnivoice-demo` | **한국어 지원** 웹 UI 데모 실행 |
+| `omnivoice-infer` | 단일 문장 음성 합성 (클로닝/디자인) |
+| `omnivoice-infer-batch` | 대규모 대량 합성 (멀티 GPU 지원) |
 
-| Command | Description | Source |
-|---|---|---|
-| `omnivoice-demo` | Interactive Gradio web demo | [omnivoice/cli/demo.py](omnivoice/cli/demo.py) |
-| `omnivoice-infer` | Single-item inference | [omnivoice/cli/infer.py](omnivoice/cli/infer.py) |
-| `omnivoice-infer-batch` | Batch inference across multiple GPUs | [omnivoice/cli/infer_batch.py](omnivoice/cli/infer_batch.py) |
-
-### Demo
-
+### 보이스 클로닝 예시
 ```bash
-omnivoice-demo --ip 0.0.0.0 --port 8001
+omnivoice-infer --text "안녕! 반가워." --ref_audio my_voice.wav --output hello.wav
 ```
-
-Provides a web UI for voice cloning and voice design. See `omnivoice-demo --help` for all options.
-
-### Single Inference
-
-```bash
-# Voice Cloning
-# ref_text can be omitted (Whisper will auto-transcribe ref_audio to get it).
-omnivoice-infer \
-    --model k2-fsa/OmniVoice \
-    --text "This is a test for text to speech." \
-    --ref_audio ref.wav \
-    --ref_text "Transcription of the reference audio." \
-    --output hello.wav
-
-# Voice Design
-omnivoice-infer --model k2-fsa/OmniVoice \
-    --text "This is a test for text to speech." \
-    --instruct "male, British accent" \
-    --output hello.wav
-
-# Auto Voice
-omnivoice-infer \
-    --model k2-fsa/OmniVoice \
-    --text "This is a test for text to speech."\
-    --output hello.wav
-```
-
-### Batch Inference
-
-`omnivoice-infer-batch` can distribute batch inference across multiple GPUs, designed for large-scale TTS tasks.
-
-```bash
-omnivoice-infer-batch \
-    --model k2-fsa/OmniVoice \
-    --test_list test.jsonl \
-    --res_dir results/
-```
-
-The test list is a JSONL file where each line is a JSON object:
-```json
-{"id": "sample_001", "text": "Hello world", "ref_audio": "/path/to/ref.wav", "ref_text": "Reference transcript", "instruct": "female, british accent", "language_id": "en", "duration": 10.0, "speed": 1.0}
-```
-Only `id` and `text` are mandatory fields. `ref_audio` and `ref_text` are used in voice cloning mode. `instruct` is used in voice design mode. If no reference audio or instruct are provided, the model will generate text in a random voice.
-
-`language_id`, `duration`, and `speed` are optional. `duration` (in seconds) fixes the output length; `speed` controls the speaking rate. If `duration` and `speed` are both provided, `speed` will be ignored.
 
 ---
 
-## Training & Evaluation
+## 🧪 훈련 및 평가 (Training & Evaluation)
 
-See [examples/](examples/) for the complete pipeline — from data preparation to training, evaluation, and finetuning.
-
----
-
-## Discussion & Communication
-
-You can directly discuss on [GitHub Issues](https://github.com/k2-fsa/OmniVoice/issues).
-
-You can also scan the QR code to join our wechat group or follow our wechat official account.
-
-| Wechat Group | Wechat Official Account |
-| ------------ | ----------------------- |
-|![wechat](https://k2-fsa.org/zh-CN/assets/pic/wechat_group.jpg) |![wechat](https://k2-fsa.org/zh-CN/assets/pic/wechat_account.jpg) |
+자세한 데이터 준비 및 파인튜닝 가이드는 [examples/](examples/) 폴더를 참고해 주세요.
 
 ---
 
-## Community Projects
+## 📄 라이선스 및 인용 (Citation)
 
-- **[omnivoice-server](https://github.com/maemreyo/omnivoice-server)** —
-  OpenAI-compatible HTTP server for serving OmniVoice via `/v1/audio/speech`.
-  Supports voice profiles for persistent cloning, sentence-level streaming,
-  and optional Bearer auth.
-
-- **[omnivoice-rs](https://github.com/FerrisMind/omnivoice-rs)** —
-  GPU-first Rust workspace for OmniVoice inference, parity validation, CLI
-  execution, and an OpenAI-compatible HTTP server built with Candle.
-
----
-
-## Citation
+이 프로젝트는 Apache-2.0 라이선스를 따릅니다.
 
 ```bibtex
 @article{zhu2026omnivoice,
