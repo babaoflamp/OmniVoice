@@ -1,533 +1,297 @@
 #!/usr/bin/env python3
 # Copyright    2026  Xiaomi Corp.        (authors:  Han Zhu)
-#
-# See ../../LICENSE for clarification regarding multiple authors
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
 """
-Gradio demo for OmniVoice.
-
-Supports voice cloning and voice design.
-
-Usage:
-    omnivoice-demo --model /path/to/checkpoint --port 8000
+Gradio demo for OmniVoice — Aurora Indigo Full Edition
 """
 
 import argparse
+import json
 import logging
-from typing import Any, Dict
+import shutil
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 import gradio as gr
 import numpy as np
+import soundfile as sf
 import torch
 
 from omnivoice import OmniVoice, OmniVoiceGenerationConfig
 from omnivoice.utils.lang_map import LANG_NAMES, lang_display_name
 
 
+# ── Voice Library ──────────────────────────────────────────────────────────────
+
+VOICE_DIR = Path.home() / ".omnivoice" / "voices"
+VOICE_INDEX = VOICE_DIR / "index.json"
+
+
+def _ensure_voice_dir():
+    VOICE_DIR.mkdir(parents=True, exist_ok=True)
+    if not VOICE_INDEX.exists():
+        VOICE_INDEX.write_text("[]", encoding="utf-8")
+
+
+def load_voices() -> List[dict]:
+    _ensure_voice_dir()
+    try:
+        return json.loads(VOICE_INDEX.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+
+
+def save_voices(voices: List[dict]):
+    _ensure_voice_dir()
+    VOICE_INDEX.write_text(json.dumps(voices, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def add_voice(name: str, ref_audio_src: str, generated_audio: np.ndarray, sampling_rate: int, language: str) -> dict:
+    _ensure_voice_dir()
+    vid = str(uuid.uuid4())[:8]
+    ref_dst = VOICE_DIR / f"{vid}_ref.wav"
+    gen_dst = VOICE_DIR / f"{vid}_gen.wav"
+    shutil.copy2(ref_audio_src, ref_dst)
+    sf.write(str(gen_dst), generated_audio, sampling_rate)
+    record = {
+        "id": vid,
+        "name": name.strip() or f"Voice {vid}",
+        "ref_audio": str(ref_dst),
+        "gen_audio": str(gen_dst),
+        "language": language or "Auto",
+        "created_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+    }
+    voices = load_voices()
+    voices.append(record)
+    save_voices(voices)
+    return record
+
+
+def delete_voice(vid: str):
+    voices = load_voices()
+    voices = [v for v in voices if v["id"] != vid]
+    save_voices(voices)
+    for suffix in ("_ref.wav", "_gen.wav"):
+        p = VOICE_DIR / f"{vid}{suffix}"
+        if p.exists(): p.unlink()
+
+
+def voice_choices() -> List[str]:
+    return ["없음 (사용 안 함)"] + [f"{v['name']}  [{v['id']}]" for v in load_voices()]
+
+
+def _parse_voice_choice(choice: str) -> Optional[str]:
+    if not choice or choice.startswith("없음"): return None
+    if "[" in choice: return choice.split("[")[-1].rstrip("]")
+    return None
+
+
+def get_voice_by_id(vid: str) -> Optional[dict]:
+    for v in load_voices():
+        if v["id"] == vid: return v
+    return None
+
+
+# ── Helpers ────────────────────────────────────────────────────────────────────
+
 def get_best_device():
-    """Auto-detect the best available device: CUDA > MPS > CPU."""
-    if torch.cuda.is_available():
-        return "cuda"
-    if torch.backends.mps.is_available():
-        return "mps"
+    if torch.cuda.is_available(): return "cuda"
+    if torch.backends.mps.is_available(): return "mps"
     return "cpu"
 
 
-# ---------------------------------------------------------------------------
-# Language list — all 600+ supported languages
-# ---------------------------------------------------------------------------
 _ALL_LANGUAGES = ["Auto"] + sorted(lang_display_name(n) for n in LANG_NAMES)
 
-
-# ---------------------------------------------------------------------------
-# Voice Design instruction templates
-# ---------------------------------------------------------------------------
 _CATEGORIES = {
-    "Gender / 성별": ["Male / 남성", "Female / 여성"],
-    "Age / 나이": [
-        "Child / 어린이",
-        "Teenager / 청소년",
-        "Young Adult / 청년",
-        "Middle-aged / 중년",
-        "Elderly / 노년",
-    ],
-    "Pitch / 피치": [
-        "Very Low Pitch / 매우 낮은 음조",
-        "Low Pitch / 낮은 음조",
-        "Moderate Pitch / 보통 음조",
-        "High Pitch / 높은 음조",
-        "Very High Pitch / 매우 높은 음조",
-    ],
-    "Style / 스타일": ["Whisper / 속삭임"],
-    "English Accent / 영어 억양": [
-        "American Accent / 미국식",
-        "Australian Accent / 호주식",
-        "British Accent / 영국식",
-        "Chinese Accent / 중국식",
-        "Canadian Accent / 캐나다식",
-        "Indian Accent / 인도식",
-        "Korean Accent / 한국식",
-        "Portuguese Accent / 포르투갈식",
-        "Russian Accent / 러시아식",
-        "Japanese Accent / 일본식",
-    ],
-    "Chinese Dialect / 중국어 방언": [
-        "Henan Dialect / 하남 방언",
-        "Shaanxi Dialect / 섬서 방언",
-        "Sichuan Dialect / 사천 방언",
-        "Guizhou Dialect / 귀주 방언",
-        "Yunnan Dialect / 운남 방언",
-        "Guilin Dialect / 계림 방언",
-        "Jinan Dialect / 제남 방언",
-        "Shijiazhuang Dialect / 석가장 방언",
-        "Gansu Dialect / 감숙 방언",
-        "Ningxia Dialect / 영하 방언",
-        "Qingdao Dialect / 청도 방언",
-        "Northeast Dialect / 동북 방언",
-    ],
+    "성별 (Gender)": ["Male / 남성", "Female / 여성"],
+    "나이 (Age)": ["Child / 어린이", "Teenager / 청소년", "Young Adult / 청년", "Middle-aged / 중년", "Elderly / 노년"],
+    "목소리 톤 (Pitch)": ["Very Low Pitch", "Low Pitch", "Moderate Pitch", "High Pitch", "Very High Pitch"],
+    "스타일 (Style)": ["Whisper / 속삭임"],
 }
-
-_ATTR_INFO = {
-    "English Accent / 영어 억양": "영어로 말할 때만 효과가 있습니다. / Only effective for English speech.",
-    "Chinese Dialect / 중국어 방언": "중국어로 말할 때만 효과가 있습니다. / Only effective for Chinese speech.",
-}
-
-# ---------------------------------------------------------------------------
-# Argument parser
-# ---------------------------------------------------------------------------
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="omnivoice-demo",
-        description="Launch a Gradio demo for OmniVoice.",
-        formatter_class=argparse.RawTextHelpFormatter,
-    )
-    parser.add_argument(
-        "--model",
-        default="k2-fsa/OmniVoice",
-        help="Model checkpoint path or HuggingFace repo id.",
-    )
-    parser.add_argument(
-        "--device", default=None, help="Device to use. Auto-detected if not specified."
-    )
-    parser.add_argument("--ip", default="0.0.0.0", help="Server IP (default: 0.0.0.0).")
-    parser.add_argument(
-        "--port", type=int, default=7860, help="Server port (default: 7860)."
-    )
-    parser.add_argument(
-        "--root-path",
-        default=None,
-        help="Root path for reverse proxy.",
-    )
-    parser.add_argument(
-        "--share", action="store_true", default=False, help="Create public link."
-    )
-    parser.add_argument(
-        "--no-asr",
-        action="store_true",
-        default=False,
-        help="Skip loading Whisper ASR model. Reference text auto-transcription"
-        " will be unavailable.",
-    )
+    parser = argparse.ArgumentParser(prog="omnivoice-demo")
+    parser.add_argument("--model", default="k2-fsa/OmniVoice")
+    parser.add_argument("--device", default=None)
+    parser.add_argument("--ip", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=7860)
+    parser.add_argument("--share", action="store_true", default=False)
+    parser.add_argument("--no-asr", action="store_true", default=False)
     return parser
 
 
-# ---------------------------------------------------------------------------
-# Build demo
-# ---------------------------------------------------------------------------
-
-
-def build_demo(
-    model: OmniVoice,
-    checkpoint: str,
-    generate_fn=None,
-) -> gr.Blocks:
-
+def build_demo(model: OmniVoice, checkpoint: str, generate_fn=None) -> tuple:
     sampling_rate = model.sampling_rate
 
-    # -- shared generation core --
-    def _gen_core(
-        text,
-        language,
-        ref_audio,
-        instruct,
-        num_step,
-        guidance_scale,
-        denoise,
-        speed,
-        duration,
-        preprocess_prompt,
-        postprocess_output,
-        mode,
-        ref_text=None,
-    ):
-        if not text or not text.strip():
-            return None, "Please enter the text to synthesize."
-
-        gen_config = OmniVoiceGenerationConfig(
-            num_step=int(num_step or 32),
-            guidance_scale=float(guidance_scale) if guidance_scale is not None else 2.0,
-            denoise=bool(denoise) if denoise is not None else True,
-            preprocess_prompt=bool(preprocess_prompt),
-            postprocess_output=bool(postprocess_output),
-        )
-
+    def _gen_core(text, language, ref_audio, instruct, num_step, speed, mode, ref_text=None):
+        if not text or not text.strip(): return None, "텍스트를 입력해주세요!"
+        gen_config = OmniVoiceGenerationConfig(num_step=int(num_step or 32), guidance_scale=2.0, denoise=True, preprocess_prompt=True, postprocess_output=True)
         lang = language if (language and language != "Auto") else None
-
-        kw: Dict[str, Any] = dict(
-            text=text.strip(), language=lang, generation_config=gen_config
-        )
-
-        if speed is not None and float(speed) != 1.0:
-            kw["speed"] = float(speed)
-        if duration is not None and float(duration) > 0:
-            kw["duration"] = float(duration)
-
+        kw = dict(text=text.strip(), language=lang, generation_config=gen_config, speed=float(speed or 1.0))
         if mode == "clone":
-            if not ref_audio:
-                return None, "Please upload a reference audio."
-            kw["voice_clone_prompt"] = model.create_voice_clone_prompt(
-                ref_audio=ref_audio,
-                ref_text=ref_text,
-            )
-
-        if instruct and instruct.strip():
-            kw["instruct"] = instruct.strip()
-
+            if not ref_audio: return None, "오디오 파일을 올려주세요!"
+            active_ref_text = ref_text
+            if not active_ref_text and hasattr(model, "transcribe"):
+                try: active_ref_text = model.transcribe(ref_audio)
+                except: pass
+            kw["voice_clone_prompt"] = model.create_voice_clone_prompt(ref_audio=ref_audio, ref_text=active_ref_text)
+        if instruct: kw["instruct"] = instruct.strip()
         try:
             audio = model.generate(**kw)
-        except Exception as e:
-            return None, f"Error: {type(e).__name__}: {e}"
+            waveform = (audio[0] * 32767).astype(np.int16)
+            return (sampling_rate, waveform), "완료!"
+        except Exception as e: return None, f"오류: {e}"
 
-        waveform = (audio[0] * 32767).astype(np.int16)
-        return (sampling_rate, waveform), "Done."
-
-    # Allow external wrappers (e.g. spaces.GPU for ZeroGPU Spaces)
     _gen = generate_fn if generate_fn is not None else _gen_core
 
-    # =====================================================================
-    # UI
-    # =====================================================================
-    theme = gr.themes.Soft(
-        font=["Inter", "Arial", "sans-serif"],
+    def _vc_asr(ref_audio):
+        if not ref_audio: return "오디오를 업로드하세요."
+        if not hasattr(model, "transcribe"): return "ASR 모델이 로드되지 않았습니다."
+        try: return model.transcribe(ref_audio)
+        except Exception as e: return f"ASR 상세 오류: {e}"
+
+    def _render_lib():
+        voices = load_voices()
+        if not voices: return '<div style="text-align:center; padding:40px; color:#64748b">라이브러리가 비어 있습니다.</div>'
+        html = '<div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap:16px">'
+        for v in reversed(voices):
+            html += f'<div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.05); padding:16px; border-radius:16px"><div style="font-weight:600; color:#f1f5f9">{v["name"]}</div><div style="font-size:0.7rem; color:#64748b; margin-top:4px">ID: {v["id"]}</div></div>'
+        return html + '</div>'
+
+    theme = gr.themes.Base(
+        primary_hue="violet", secondary_hue="violet", neutral_hue="slate",
+        font=[gr.themes.GoogleFont("Inter"), "sans-serif"],
+        font_mono=[gr.themes.GoogleFont("JetBrains Mono"), "monospace"],
+        radius_size=gr.themes.sizes.radius_lg,
+    ).set(
+        body_background_fill="#0b0e14", body_text_color="#f8fafc",
+        block_background_fill="rgba(30, 41, 59, 0.4)", block_border_color="rgba(255, 255, 255, 0.08)",
+        input_background_fill="rgba(15, 23, 42, 0.6)", button_primary_background_fill="linear-gradient(135deg, #6366f1, #8b5cf6)",
     )
+
     css = """
-    .gradio-container {max-width: 100% !important; font-size: 16px !important;}
-    .gradio-container h1 {font-size: 1.5em !important;}
-    .gradio-container .prose {font-size: 1.1em !important;}
-    .compact-audio audio {height: 60px !important;}
-    .compact-audio .waveform {min-height: 80px !important;}
+    .gradio-container { background: #0b0e14 !important; background-image: radial-gradient(circle at 0% 0%, rgba(99, 102, 241, 0.15) 0%, transparent 50%), radial-gradient(circle at 100% 100%, rgba(139, 92, 246, 0.1) 0%, transparent 50%) !important; }
+    .ov-shell { max-width: 1200px; margin: 0 auto; padding: 40px 20px; }
+    .ov-card { background: rgba(30, 41, 59, 0.4) !important; backdrop-filter: blur(20px); border: 1px solid rgba(255, 255, 255, 0.08); padding: 24px; border-radius: 24px; margin-bottom: 20px; }
+    .ov-wordmark { font-weight: 800; font-size: 2.2rem; background: linear-gradient(135deg, #fff 30%, #a78bfa); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    footer { display: none !important; }
     """
 
-    # Reusable: language dropdown component
-    def _lang_dropdown(label="Language / 언어 (선택 사항)", value="Auto"):
-        return gr.Dropdown(
-            label=label,
-            choices=_ALL_LANGUAGES,
-            value=value,
-            allow_custom_value=False,
-            interactive=True,
-            info="자동 감지를 위해 Auto로 두세요. / Keep as Auto to auto-detect the language.",
-        )
+    with gr.Blocks(title="OmniVoice Studio") as demo:
+        last_state = gr.State({"waveform": None, "ref_audio": None, "language": "Auto"})
+        with gr.Column(elem_classes="ov-shell"):
+            gr.HTML('<div style="margin-bottom:40px"><div class="ov-wordmark">OmniVoice Studio</div><div style="color:#64748b">Aurora Indigo Full Edition</div></div>')
+            with gr.Tabs():
+                with gr.TabItem("🎙 보이스 클론"):
+                    with gr.Row():
+                        with gr.Column():
+                            with gr.Group(elem_classes="ov-card"):
+                                vc_ref = gr.Audio(label="참조 오디오", type="filepath")
+                                with gr.Row():
+                                    vc_ref_txt = gr.Textbox(label="내용", scale=4)
+                                    vc_asr = gr.Button("✨ 추출", scale=1)
+                                vc_asr.click(fn=_vc_asr, inputs=vc_ref, outputs=vc_ref_txt)
+                            with gr.Group(elem_classes="ov-card"):
+                                vc_text = gr.Textbox(label="읽을 내용", lines=4)
+                                vc_lang = gr.Dropdown(label="언어", choices=_ALL_LANGUAGES, value="Auto")
+                                with gr.Accordion("⚙ 고급 설정", open=False):
+                                    vc_sp = gr.Slider(0.5, 1.5, 1.0, step=0.05, label="속도")
+                                    vc_ns = gr.Slider(4, 64, 32, step=1, label="품질 스텝")
+                                vc_btn = gr.Button("생성하기", variant="primary")
+                        with gr.Column():
+                            with gr.Group(elem_classes="ov-card"):
+                                vc_out = gr.Audio(label="결과", type="numpy")
+                                vc_stat = gr.Textbox(label="상태", interactive=False)
+                                with gr.Row():
+                                    vc_name = gr.Textbox(label="보이스 이름", scale=3)
+                                    vc_save = gr.Button("💾 저장", scale=1)
+                                vc_save_stat = gr.Textbox(label="저장 상태", interactive=False)
+                    
+                    gr.HTML('<div style="margin:40px 0; border-top:1px solid rgba(255,255,255,0.1)"></div>')
+                    gr.HTML('<div style="font-weight:700; font-size:1.2rem; color:#f1f5f9; margin-bottom:20px">📚 보이스 라이브러리 (최근 저장됨)</div>')
+                    vc_lib_display = gr.HTML(_render_lib())
+                    vc_refresh = gr.Button("🔄 목록 새로고침", variant="secondary")
 
-    # Reusable: optional generation settings accordion
-    def _gen_settings():
-        with gr.Accordion("Generation Settings / 생성 설정 (선택 사항)", open=False):
-            sp = gr.Slider(
-                0.5,
-                1.5,
-                value=1.0,
-                step=0.05,
-                label="Speed / 속도",
-                info="1.0 = 보통. >1 빠름, <1 느림. / 1.0 = normal. >1 faster, <1 slower.",
-            )
-            du = gr.Number(
-                value=None,
-                label="Duration (seconds) / 재생 시간 (초)",
-                info=(
-                    "속도 대신 고정된 길이를 설정합니다. / Set a fixed duration to override speed."
-                ),
-            )
-            ns = gr.Slider(
-                4,
-                64,
-                value=32,
-                step=1,
-                label="Inference Steps / 추론 단계",
-                info="기본값: 32. 낮을수록 빠르고, 높을수록 고품질입니다. / Lower = faster, higher = better quality.",
-            )
-            dn = gr.Checkbox(
-                label="Denoise / 노이즈 제거",
-                value=True,
-                info="기본값: 사용. 체크 해제 시 노이즈 제거를 하지 않습니다.",
-            )
-            gs = gr.Slider(
-                0.0,
-                4.0,
-                value=2.0,
-                step=0.1,
-                label="Guidance Scale (CFG)",
-                info="기본값: 2.0.",
-            )
-            pp = gr.Checkbox(
-                label="Preprocess Prompt / 프롬프트 전처리",
-                value=True,
-                info="참조 오디오의 무음 제거 및 트리밍을 수행합니다.",
-            )
-            po = gr.Checkbox(
-                label="Postprocess Output / 출력물 후처리",
-                value=True,
-                info="생성된 음성에서 긴 무음 구간을 제거합니다.",
-            )
-        return ns, gs, dn, sp, du, pp, po
+                    def _vc_gen(t, l, r, ns, sp, rt):
+                        res, st = _gen(t, l, r, None, ns, sp, "clone", ref_text=rt)
+                        state = {"waveform": res[1].astype(np.float32)/32767.0 if res else None, "ref_audio": r, "language": l}
+                        return res, st, state
+                    vc_btn.click(fn=_vc_gen, inputs=[vc_text, vc_lang, vc_ref, vc_ns, vc_sp, vc_ref_txt], outputs=[vc_out, vc_stat, last_state])
+                    def _vc_sv(n, s):
+                        if s["waveform"] is None: return "결과가 없습니다.", gr.update()
+                        try:
+                            rec = add_voice(n or "Voice", s["ref_audio"], s["waveform"], sampling_rate, s["language"])
+                            return f"✓ {rec['name']} 저장됨", _render_lib()
+                        except Exception as e: return f"오류: {e}", gr.update()
+                    vc_save.click(fn=_vc_sv, inputs=[vc_name, last_state], outputs=[vc_save_stat, vc_lib_display])
+                    vc_refresh.click(fn=_render_lib, outputs=vc_lib_display)
 
-    with gr.Blocks(theme=theme, css=css, title="OmniVoice Demo") as demo:
-        gr.Markdown(
-            """
-# 옴니보이스 데모 (OmniVoice Demo)
+                with gr.TabItem("✦ 보이스 디자인"):
+                    with gr.Row():
+                        with gr.Column():
+                            with gr.Group(elem_classes="ov-card"):
+                                vd_g = gr.Dropdown(label="성별", choices=["Auto"]+_CATEGORIES["성별 (Gender)"], value="Auto")
+                                vd_a = gr.Dropdown(label="나이", choices=["Auto"]+_CATEGORIES["나이 (Age)"], value="Auto")
+                                vd_v = gr.Dropdown(label="베이스 선택", choices=voice_choices(), value="없음 (사용 안 함)")
+                                vd_text = gr.Textbox(label="읽을 내용", lines=4)
+                                vd_btn = gr.Button("생성", variant="primary")
+                        with gr.Column():
+                            vd_out = gr.Audio(label="결과", type="numpy")
+                            vd_stat = gr.Textbox(label="상태", interactive=False)
+                    def _vd_fn(t, g, a, v_ch):
+                        sel = [v for v in [g, a] if v != "Auto"]
+                        ins = ", ".join([v.split(" / ")[0] for v in sel]) if sel else None
+                        vid = _parse_voice_choice(v_ch)
+                        ref = get_voice_by_id(vid)["ref_audio"] if vid else None
+                        return _gen(t, "Auto", ref, ins, 32, 1.0, mode="clone" if ref else "design")
+                    vd_btn.click(fn=_vd_fn, inputs=[vd_text, vd_g, vd_a, vd_v], outputs=[vd_out, vd_stat])
 
-**600개 이상의 언어**를 지원하는 최첨단 음성 합성 모델입니다.
+                with gr.TabItem("📚 라이브러리"):
+                    with gr.Row():
+                        with gr.Column():
+                            lb_v = gr.Dropdown(label="보이스 선택", choices=voice_choices(), value="없음 (사용 안 함)")
+                            lb_del = gr.Button("🗑 삭제", variant="secondary")
+                        with gr.Column():
+                            lb_ref_a = gr.Audio(label="참조 음성", interactive=False)
+                            lb_gen_a = gr.Audio(label="생성 샘플", interactive=False)
+                    def _lb_select(ch):
+                        vid = _parse_voice_choice(ch)
+                        if not vid: return None, None
+                        v = get_voice_by_id(vid)
+                        return (v["ref_audio"] if v else None), (v["gen_audio"] if v else None)
+                    lb_v.change(fn=_lb_select, inputs=lb_v, outputs=[lb_ref_a, lb_gen_a])
+                    def _lb_del(ch):
+                        vid = _parse_voice_choice(ch)
+                        if not vid: return gr.update()
+                        delete_voice(vid)
+                        return gr.update(choices=voice_choices(), value="없음 (사용 안 함)")
+                    lb_del.click(fn=_lb_del, inputs=lb_v, outputs=lb_v)
 
-- **보이스 클론 (Voice Clone)** — 짧은 참조 오디오로 목소리를 똑같이 복제합니다.
-- **보이스 디자인 (Voice Design)** — 성별, 나이 등 속성을 조합해 새로운 목소리를 만듭니다.
-
-[OmniVoice](https://github.com/k2-fsa/OmniVoice) (Xiaomi AI Lab) 기반으로 제작되었습니다.
-"""
-        )
-
-        with gr.Tabs():
-            # ==============================================================
-            # Voice Clone
-            # ==============================================================
-            with gr.TabItem("Voice Clone / 보이스 클론"):
-                with gr.Row():
-                    with gr.Column(scale=1):
-                        vc_text = gr.Textbox(
-                            label="Text to Synthesize / 합성할 텍스트",
-                            lines=4,
-                            placeholder="합성하고 싶은 텍스트를 입력하세요...",
-                        )
-                        vc_ref_audio = gr.Audio(
-                            label="Reference Audio / 참조 오디오",
-                            type="filepath",
-                            elem_classes="compact-audio",
-                        )
-                        gr.Markdown(
-                            "<span style='font-size:0.85em;color:#888;'>"
-                            "권장 사항: 3~10초 길이의 오디오. / Recommended: 3–10 seconds audio. "
-                            "</span>"
-                        )
-                        vc_ref_text = gr.Textbox(
-                            label=("Reference Text / 참조 텍스트 (선택 사항)"),
-                            lines=2,
-                            placeholder="참조 오디오의 내용을 입력하면 품질이 좋아집니다.",
-                        )
-                        vc_lang = _lang_dropdown("Language / 언어 (선택 사항)")
-                        with gr.Accordion("Instruct / 추가 지시어 (선택 사항)", open=False):
-                            vc_instruct = gr.Textbox(label="Instruct", lines=2)
-                        (
-                            vc_ns,
-                            vc_gs,
-                            vc_dn,
-                            vc_sp,
-                            vc_du,
-                            vc_pp,
-                            vc_po,
-                        ) = _gen_settings()
-                        vc_btn = gr.Button("Generate / 생성하기", variant="primary")
-                    with gr.Column(scale=1):
-                        vc_audio = gr.Audio(
-                            label="Output Audio / 생성된 음성",
-                            type="numpy",
-                        )
-                        vc_status = gr.Textbox(label="Status / 상태", lines=2)
-
-                def _clone_fn(
-                    text, lang, ref_aud, ref_text, instruct, ns, gs, dn, sp, du, pp, po
-                ):
-                    return _gen(
-                        text,
-                        lang,
-                        ref_aud,
-                        instruct,
-                        ns,
-                        gs,
-                        dn,
-                        sp,
-                        du,
-                        pp,
-                        po,
-                        mode="clone",
-                        ref_text=ref_text or None,
-                    )
-
-                vc_btn.click(
-                    _clone_fn,
-                    inputs=[
-                        vc_text,
-                        vc_lang,
-                        vc_ref_audio,
-                        vc_ref_text,
-                        vc_instruct,
-                        vc_ns,
-                        vc_gs,
-                        vc_dn,
-                        vc_sp,
-                        vc_du,
-                        vc_pp,
-                        vc_po,
-                    ],
-                    outputs=[vc_audio, vc_status],
-                )
-
-            # ==============================================================
-            # Voice Design
-            # ==============================================================
-            with gr.TabItem("Voice Design / 보이스 디자인"):
-                with gr.Row():
-                    with gr.Column(scale=1):
-                        vd_text = gr.Textbox(
-                            label="Text to Synthesize / 합성할 텍스트",
-                            lines=4,
-                            placeholder="합성하고 싶은 텍스트를 입력하세요...",
-                        )
-                        vd_lang = _lang_dropdown()
-
-                        _AUTO = "Auto"
-                        vd_groups = []
-                        for _cat, _choices in _CATEGORIES.items():
-                            vd_groups.append(
-                                gr.Dropdown(
-                                    label=_cat,
-                                    choices=[_AUTO] + _choices,
-                                    value=_AUTO,
-                                    info=_ATTR_INFO.get(_cat),
-                                )
-                            )
-
-                        (
-                            vd_ns,
-                            vd_gs,
-                            vd_dn,
-                            vd_sp,
-                            vd_du,
-                            vd_pp,
-                            vd_po,
-                        ) = _gen_settings()
-                        vd_btn = gr.Button("Generate / 생성하기", variant="primary")
-                    with gr.Column(scale=1):
-                        vd_audio = gr.Audio(
-                            label="Output Audio / 생성된 음성",
-                            type="numpy",
-                        )
-                        vd_status = gr.Textbox(label="Status / 상태", lines=2)
-
-                def _build_instruct(groups):
-                    """Extract instruct text from UI dropdowns.
-
-                    Language unification and validation is handled by
-                    _resolve_instruct inside _preprocess_all.
-                    """
-                    selected = [g for g in groups if g and g != "Auto"]
-                    if not selected:
-                        return None
-                    parts = []
-                    for v in selected:
-                        if " / " in v:
-                            en, ko = v.split(" / ", 1)
-                            # Dialects have no English equivalent
-                            if "Dialect" in v.split(" / ")[0]:
-                                parts.append(ko.strip())
-                            else:
-                                parts.append(en.strip())
-                        else:
-                            parts.append(v)
-                    return ", ".join(parts)
-
-                def _design_fn(text, lang, ns, gs, dn, sp, du, pp, po, *groups):
-                    return _gen(
-                        text,
-                        lang,
-                        None,
-                        _build_instruct(groups),
-                        ns,
-                        gs,
-                        dn,
-                        sp,
-                        du,
-                        pp,
-                        po,
-                        mode="design",
-                    )
-
-                vd_btn.click(
-                    _design_fn,
-                    inputs=[
-                        vd_text,
-                        vd_lang,
-                        vd_ns,
-                        vd_gs,
-                        vd_dn,
-                        vd_sp,
-                        vd_du,
-                        vd_pp,
-                        vd_po,
-                    ]
-                    + vd_groups,
-                    outputs=[vd_audio, vd_status],
-                )
-
-    return demo
-
-
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
+    return demo, theme, css
 
 
 def main(argv=None) -> int:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(name)s %(levelname)s: %(message)s",
-    )
+    logging.basicConfig(level=logging.INFO)
     parser = build_parser()
     args = parser.parse_args(argv)
-
     device = args.device or get_best_device()
+    
+    print(f"모델 로딩 중 (장치: {device})... 메모리를 최적화합니다.")
+    # 메모리 부족 방지를 위해 로딩 전 캐시 비우기
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
 
-    checkpoint = args.model
-    if not checkpoint:
-        parser.print_help()
-        return 0
-    logging.info(f"Loading model from {checkpoint}, device={device} ...")
     model = OmniVoice.from_pretrained(
-        checkpoint,
-        device_map=device,
-        dtype=torch.float16,
-        load_asr=not args.no_asr,
+        args.model, 
+        device_map=device, 
+        dtype=torch.float16, 
+        load_asr=not args.no_asr
     )
-    print("Model loaded.")
-
-    demo = build_demo(model, checkpoint)
-
-    demo.queue().launch(
-        server_name=args.ip,
-        server_port=args.port,
-        share=args.share,
-        root_path=args.root_path,
-    )
+    
+    demo, theme, css = build_demo(model, args.model)
+    demo.queue().launch(server_name=args.ip, server_port=args.port, share=args.share, theme=theme, css=css)
     return 0
 
 
